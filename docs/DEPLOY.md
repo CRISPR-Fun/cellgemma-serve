@@ -43,14 +43,17 @@ Operational guide for getting `cellgemma.serve.scilifelab.se` live. Pipeline det
 > We are deploying a public research web app, **CellGemma** (in silico perturbation
 > response prediction), to Serve and would like to request:
 >
-> 1. **Hardware — a 1× NVIDIA A40 (time-sliced is fine); 12 vCPU / 24 GB as fallback.**
+> 1. **Hardware — preferred: 1× NVIDIA A40 (time-sliced is fine). Fallback:
+>    12 vCPU / 24 GB. Absolute minimum: 4 vCPU / 16 GB.**
 >    The app *is* an LLM: a purpose-trained 4B-parameter perturbation-response model
 >    (google/cellgemma-e4b, Apache 2.0) that must run inside the container — it cannot
->    be substituted by a hosted general-purpose LLM. Measured on an 8-core laptop CPU
->    (int8, 9–11 GB peak RAM): a 3-replicate "Research" prediction (3 × 1,024 generated
->    tokens) takes ~68 min. On an A40 the same run takes ~1–3 min (interactive); on
->    12 vCPU CPU it takes ~15–30 min and the app serves it as a queued background job
->    with progress. The default 2 vCPU / 4 GB tier cannot even load the model.
+>    be substituted by a hosted general-purpose LLM. The default 2 vCPU / 4 GB tier is
+>    a hard blocker: even the 4-bit variant's *weights alone* are 4.5 GB, and 8-bit
+>    (measured, our default) needs 9–11 GB peak RAM. On the preferred options a
+>    3-replicate "Research" prediction (3 × 1,024 generated tokens) takes ~1–3 min on
+>    an A40, ~15–30 min on 12 vCPU (served as a queued background job with progress);
+>    on the minimum tier the app runs the 4-bit variant (in use ~6–7 GB, exploration
+>    quality) with a Quick prediction in ~5–10 min.
 > 2. **Project storage: 20 GB** (model weights 15.6 GB + job data growth). The platform
 >    docs' large-model pattern (weights on the volume, loaded at startup) requires this.
 > 3. **Ingress body limit: 2 GB** (optional, phase 2): the app accepts single-cell

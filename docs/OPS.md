@@ -3,11 +3,11 @@
 
 ## Release log
 
-| Date | Commit | CI run | Deploy run | GHCR tag | Digest | Live URL | Smoke | Notes |
+| Date | Commit | CI run | Deploy run | Docker Hub tag | Digest | Live URL | Smoke | Notes |
 |---|---|---|---|---|---|---|---|---|
 | _first deploy_ | | | | | | | | |
 
-(Each publish job prints: `Full reference: ghcr.io/crispr-fun/cellgemma-serve:<tag>@sha256:…`
+(Each publish job prints: `Full reference: docker.io/mobasherbarsi/cellgemma-serve:<tag>@sha256:…`
 — copy it here. Rollbacks use the previous row.)
 
 ## Daily checks (2 min, after any deploy)

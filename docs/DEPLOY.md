@@ -19,24 +19,38 @@ Operational guide for getting `cellgemma.serve.scilifelab.se` live. Pipeline det
   90 MB upload cap, job caps; research-use notice; no sensitive data).
 - Persistent volume: RWX NAS, default 1 GB, self-serve 5 GB, **>5 GB requires email**.
   Ephemeral container disk is tiny → weights must live on the volume, loaded at startup.
+- **Hardware: the app form offers exactly one option — 2 vCPU / 4 GB.** More (up to
+  12 vCPU / 48 GB) and a **1× A40 GPU** are granted only on a *motivated* serve@
+  request (docs FAQ confirms A40s are available, time-sliced). 4 GB cannot hold the
+  model at all (int8 peak ≈ 9.2 GB) → the §1 request is a hard prerequisite, and the
+  A40 (preferred) is what makes Research runs interactive.
+- **Why the model must run in-container (and not via OpenLLM):** CellGemma is the
+  purpose-trained 4B-parameter perturbation model — its weights, 13 decoders and
+  bundled controls *are* the app's function. SciLifeLab OpenLLM hosts general-purpose
+  chat models only (e.g. `gemma3-27b`, as the Mechanome app uses for text
+  summarization); it cannot run CellGemma, and a general LLM answering CellGemma's
+  prompt would fabricate, not predict.
 - URL: `https://<subdomain>.serve.scilifelab.se` (TLS at the platform gateway).
   Developing (Private/Project) apps expire after 7 days → publish when done (catalogue + DOI).
 - Docs: https://serve.scilifelab.se/docs/application-hosting/other/ · support: serve@scilifelab.se
 
 ## 1. Day 1 — email serve@scilifelab.se (send before building further)
 
-> Subject: Hardware + storage request for CellGemma (CPU inference web app)
+> Subject: Hardware + storage request for CellGemma (domain-specific LLM web app)
 >
 > Hello,
 >
 > We are deploying a public research web app, **CellGemma** (in silico perturbation
 > response prediction), to Serve and would like to request:
 >
-> 1. **Hardware: 12 vCPU / 24 GB RAM.** The app runs a ~8 GB int8-quantized language
->    model (8.2B parameters) for CPU inference; peak footprint ≈ 11 GB with headroom.
->    The default 4 GB tier cannot hold the model. A concrete interaction: a 3-replicate
->    "Research" prediction (3 × 1,024 generated tokens, ~12k-token context) should
->    complete in single-digit minutes on 12 vCPU; on the default tier it would OOM-kill.
+> 1. **Hardware — a 1× NVIDIA A40 (time-sliced is fine); 12 vCPU / 24 GB as fallback.**
+>    The app *is* an LLM: a purpose-trained 4B-parameter perturbation-response model
+>    (google/cellgemma-e4b, Apache 2.0) that must run inside the container — it cannot
+>    be substituted by a hosted general-purpose LLM. Measured on an 8-core laptop CPU
+>    (int8, 9–11 GB peak RAM): a 3-replicate "Research" prediction (3 × 1,024 generated
+>    tokens) takes ~68 min. On an A40 the same run takes ~1–3 min (interactive); on
+>    12 vCPU CPU it takes ~15–30 min and the app serves it as a queued background job
+>    with progress. The default 2 vCPU / 4 GB tier cannot even load the model.
 > 2. **Project storage: 20 GB** (model weights 15.6 GB + job data growth). The platform
 >    docs' large-model pattern (weights on the volume, loaded at startup) requires this.
 > 3. **Ingress body limit: 2 GB** (optional, phase 2): the app accepts single-cell
@@ -50,6 +64,9 @@ Operational guide for getting `cellgemma.serve.scilifelab.se` live. Pipeline det
 > Thank you!
 
 Expect a reply within a few working days; approvals parallelize with P2 work.
+If an **A40** is granted, the engine needs a one-time GPU image variant (CUDA torch
+wheel, `device=cuda` — the engine already abstracts this; ~a day of work, tracked as
+P3). Until then the CPU image deploys unchanged and the A40 stays unallocated.
 
 ## 2. Platform setup (UI)
 
@@ -61,7 +78,7 @@ Expect a reply within a few working days; approvals parallelize with P2 work.
    |---|---|
    | Subdomain | `cellgemma` (verify it is free; fallback `cellgemma-pert`) |
    | Port | `8000` |
-   | Image | `ghcr.io/crispr-fun/cellgemma-serve:<tag>` (first deploy: any published tag) |
+   | Image | `mobasherbarsi/cellgemma-serve:<tag>` (first deploy: any published tag) |
    | Storage | `/home/data (project-vol)` |
    | Hardware | 12 vCPU / 24 GB (per approval) |
    | Visibility | `Link` while testing, `Public` when done |

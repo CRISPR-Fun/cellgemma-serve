@@ -18,7 +18,7 @@ screens, tests) is unchanged. CI/CD follows the Mechanome production blueprint.
   tests + 4 Playwright E2E tests — all green locally
 - ✅ Serve-contract image: `Dockerfile.serve` (uid 1000, port 8000, HEALTHCHECK, no weights)
   + `start-script.sh` (manifest verify → engine → readiness gate → app)
-- ✅ CI/CD: `ci.yml` (4 jobs), `deploy-serve-image.yml` (smoke-before-push → GHCR → Playwright
+- ✅ CI/CD: `ci.yml` (4 jobs), `deploy-serve-image.yml` (smoke-before-push → Docker Hub → Playwright
   Serve-form deploy → tag cleanup), 12-check `docker_smoke.sh`
 - ✅ Ops docs: DEPLOY / CI_CD / OPS / PERF; upload bundling with sha256 manifest
 - ✅ Repo live: https://github.com/CRISPR-Fun/cellgemma-serve (public)
@@ -32,8 +32,8 @@ screens, tests) is unchanged. CI/CD follows the Mechanome production blueprint.
 3. **Send the serve@ email** (draft in DEPLOY.md §1) — hardware 12 vCPU/24 GB + 20 GB volume
    (+ optional 2 GB ingress).
 4. **Platform setup + weights upload** (DEPLOY.md §2–3) — ~20 min of clicking after approval.
-5. **GitHub environment** (DEPLOY.md §4): `GHCR_ORG/GHCR_IMAGE/SERVE_APP_ID` vars +
-   `SERVE_EMAIL/SERVE_PASSWORD` secrets.
+5. **GitHub environment** (DEPLOY.md §4): `DOCKERHUB_USERNAME/DOCKERHUB_IMAGE/SERVE_APP_ID`
+   vars + `DOCKERHUB_TOKEN`/`SERVE_EMAIL/SERVE_PASSWORD` secrets.
 6. **First deploy** (DEPLOY.md §5) + checklist; set visibility Public; record DOI.
 7. **P4 hardening**: rollback drill, rate limiting on, 2 GB uploads if approved,
    optional UI rebrand with SciLifeLab design tokens.

@@ -89,7 +89,8 @@ Key properties (details in [docs/DEPLOY.md](docs/DEPLOY.md), [docs/CI_CD.md](doc
   precision on the same tier; int4 as a documented exploration-only mode. Weights are
   never in the image — they live on the project volume, verified by manifest on every boot.
 - **CI/CD**: immutable `YYYYMMDD-HHMMSS-<sha7>` tags, the real image passes a 12-check
-  runtime smoke before it is pushed to public GHCR, and a headless browser updates the
+  runtime smoke before it is pushed to the public Docker Hub repository (verified
+  anonymously pullable, the way Serve fetches it), and a headless browser updates the
   Serve app's image field (the platform has no write API) and health-polls the live URL.
 - **Golden check**: the reference prompt must tokenize to exactly **4,128 tokens**
   (4,484 for the MYC knockdown) — enforced in CI from the real tokenizer, so any

@@ -2,8 +2,8 @@
 **Status: implemented, awaiting first CI run · Dated 2026-12-07**
 
 Blueprint: the Mechanome (MM_app) production pipeline — the same shape that has deployed
-`mechanome.serve.scilifelab.se` through repeated releases. Adapted for GHCR (instead of
-Docker Hub) and for a model-heavy app (weights never enter CI).
+`mechanome.serve.scilifelab.se` through repeated releases. Same Docker Hub registry
+choice, adapted for a model-heavy app (weights never enter CI).
 
 ## Trigger → artifact map
 
@@ -11,15 +11,15 @@ Docker Hub) and for a model-heavy app (weights never enter CI).
 PR  ──────────────► ci.yml (4 jobs, all must pass)
 merge to main ────► ci.yml + deploy-serve-image.yml (parallel)
                       deploy-serve-image.yml:
-                        publish-image  → ghcr.io/crispr-fun/cellgemma-serve:<YYYYMMDD-HHMMSS-sha7>
+                        publish-image  → mobasherbarsi/cellgemma-serve:<YYYYMMDD-HHMMSS-sha7>
                                          (only after the 12-check runtime smoke passes)
                         deploy-serve   → Playwright form update of the Serve app → health poll (30 min)
-                        cleanup        → delete every GHCR version except the newest
+                        cleanup        → delete every Docker Hub tag except the newest
 workflow_dispatch (input image_tag) ──► same pipeline, skip build+push (rollback path)
 ```
 
 Traceability chain (recorded in OPS.md release log):
-`commit sha → CI run → deploy run → GHCR tag + digest → Serve app id → live URL → smoke result`.
+`commit sha → CI run → deploy run → Docker Hub tag + digest → Serve app id → live URL → smoke result`.
 
 ## ci.yml (PR + main)
 
@@ -40,14 +40,18 @@ GitHub Actions **environment `cellgemma-serve`** is the single home of registry 
 Serve credentials (see DEPLOY.md §4).
 
 **`publish-image`**
-1. fail-fast: missing `GHCR_ORG`/`GHCR_IMAGE` → abort
+1. fail-fast: missing `DOCKERHUB_USERNAME`/`DOCKERHUB_IMAGE`/`DOCKERHUB_TOKEN` → abort
 2. clean generated artifacts (`__pycache__`, `*.pyc`, `models/`, `data/`, `.e2e-data`)
-3. buildx; login to GHCR with the automatic `GITHUB_TOKEN` (public repo → public package)
+3. resolve Docker Hub API token (access token or password→JWT); **ensure the repository
+   exists and is public** (create if missing + force `private:false`) — Serve pulls
+   images anonymously, so the repo must stay public
 4. **immutable tag** `YYYYMMDD-HHMMSS-<sha7>` (never `:latest`)
 5. `bash scripts/docker_smoke.sh` — builds the *real* image, mounts a temp volume
-   pre-seeded with the helper files, boots the container, runs **12 HTTP checks**;
+   pre-seeded with the helper files, boots the container, runs **12 HTTP checks**
+   (+ a < 4 GB image size guard against CUDA-dep regressions);
    **the image is pushed only when all 12 pass**
-6. `build-push-action` (linux/amd64) → export tag + digest, print the digest-pinned ref
+6. `build-push-action` (linux/amd64) → export tag + digest, print the digest-pinned ref,
+   then verify Serve's exact anonymous-pull path (registry token + manifest → must be 200)
 
 **`deploy-serve`** (needs publish)
 - no `SERVE_EMAIL/PASSWORD`/`SERVE_APP_ID` → print manual fallback instructions and stop
@@ -57,8 +61,8 @@ Serve credentials (see DEPLOY.md §4).
   + body `{"status":"ok"}` — a 302 to the login page (e.g. a silently reset visibility)
   must never count as healthy. 30 s interval, 30 min budget (model cold start included).
 
-**`cleanup-ghcr-tags`** — lists package versions via the GitHub API, keeps the newest
-one, deletes the rest (the registry would otherwise accumulate an image per merge).
+**`cleanup-dockerhub-tags`** — lists tags via the Docker Hub API, keeps the newest one,
+deletes the rest (the registry would otherwise accumulate an image per merge).
 
 ## The 12 smoke checks (mock mode, real image)
 

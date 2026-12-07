@@ -26,4 +26,18 @@ _Dated step-by-step change log. Newest last._
    readiness gate → uvicorn), `docker_smoke.sh` (12 checks), `make_upload_bundle.py`,
    `run_dev.sh`, `docker-compose.yml`, `deploy.mjs` (ported), CI + deploy workflows (GHCR).
 7. Repo created and pushed: https://github.com/CRISPR-Fun/cellgemma-serve (public, Apache-2.0).
-8. P0 spike started: model download (15.6 GB) in progress; engine measurements pending.
+9. P0 spike completed (local 8-core ARM Mac, full 15.6 GB model, int8):
+   - `smoke_test.py` **PASS**: 4,128-token golden check, 100% signed output tokens,
+     8/8 known HDACi markers in top 40, decoder LFCs for all 19,720 genes
+   - Peak RSS **9.2 GB** (kill criterion ≤ 18 GB) — int8 stays the default
+   - 0.73 tok/s decode on this ARM laptop CPU (pessimistic bound; x86 12 vCPU
+     re-measured on first Serve deploy in P2)
+   - Bugs found & fixed along the way: missing `accelerate` dep (bnb int8),
+     `transformers.stopping_criteria` moved in transformers 5.x, image was missing
+     `PYTHONPATH=/app/src` (cellgemma_kit not importable), smoke's temp volume
+     unwritable by uid 1000
+10. Docker smoke: **all 12 checks PASS** on the real image (mock mode, real volume layout).
+11. CI/CD fixed through first runs: duplicate step-id in the deploy workflow (workflow-level
+    rejection), setup-uv post-run cache-prune flake (replaced with `pip install uv`),
+    GHCR environment created with `GHCR_ORG`/`GHCR_IMAGE` vars — first public image
+    publishes on the next green run.

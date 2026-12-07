@@ -25,6 +25,9 @@ docker build -f Dockerfile.serve --platform "$PLATFORM" -t "$IMAGE" .
 
 echo "==> [2/4] Seeding helper files into a temp volume (144 MB, pinned revision)"
 uv run python scripts/download_model.py --local-dir "$VOL/models/cellgemma-e4b" --helpers-only
+# The container runs as uid 1000; mktemp dirs are 700 owned by the caller, so the
+# bind mount would be unwritable (the Serve NAS volume is world-writable by design).
+chmod 777 "$VOL"
 
 echo "==> [3/4] Starting container in mock mode"
 docker run -d --name "$CONTAINER" \

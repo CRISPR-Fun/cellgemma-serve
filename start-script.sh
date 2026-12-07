@@ -17,7 +17,11 @@ ENGINE="${CELLGEMMA_ENGINE:-transformers}"
 PRECISION="${CELLGEMMA_PRECISION:-int8}"
 READY_TIMEOUT_S="${CELLGEMMA_ENGINE_READY_TIMEOUT_S:-900}"
 
-mkdir -p "$DATA_DIR/logs"
+if ! mkdir -p "$DATA_DIR/logs" 2>/dev/null; then
+    echo "FATAL: cannot create $DATA_DIR/logs — the project volume is not writable by uid 1000." >&2
+    ls -ld /home/data 2>&1 | sed 's/^/       /' >&2
+    exit 1
+fi
 export CELLGEMMA_MODEL_DIR="$MODEL_DIR"
 export CELLGEMMA_DATA_DIR="$DATA_DIR"
 export HF_HUB_OFFLINE=1  # production: never reach the network for model files

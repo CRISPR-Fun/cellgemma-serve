@@ -101,7 +101,10 @@ class TransformersEngine:
         seed: int | None,
     ) -> EngineResult:
         import torch
-        from transformers.stopping_criteria import StoppingCriteria, StoppingCriteriaList
+        try:  # transformers >= 5
+            from transformers.generation.stopping_criteria import StoppingCriteria, StoppingCriteriaList
+        except ImportError:  # transformers 4.x
+            from transformers.stopping_criteria import StoppingCriteria, StoppingCriteriaList
 
         class _StopOnTokens(StoppingCriteria):
             def __init__(self, stop_ids: tuple[int, ...]):

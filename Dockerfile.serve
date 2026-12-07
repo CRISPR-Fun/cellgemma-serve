@@ -46,8 +46,11 @@ COPY model_server ./model_server
 COPY LICENSE README.md ./
 COPY start-script.sh ./start-script.sh
 RUN chmod +x ./start-script.sh && chown -R appuser:appuser /app
+# cellgemma_kit ships as source in /app/src (same as the public repository); the
+# service/ and model_server/ packages run from the WORKDIR.
 ENV HF_HUB_OFFLINE=1 \
     PYTHONUNBUFFERED=1 \
+    PYTHONPATH=/app/src \
     CELLGEMMA_PRECISION=int8
 USER appuser
 EXPOSE 8000

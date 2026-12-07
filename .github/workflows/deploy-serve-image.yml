@@ -93,6 +93,34 @@ jobs:
           push: true
           tags: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ steps.tag.outputs.tag }}
 
+      # Serve pulls the image ANONYMOUSLY, so the package must stay public. GHCR org
+      # packages are created private by default — force public on every publish.
+      - name: Ensure GHCR package is public (Serve must pull it anonymously)
+        if: steps.tag.outputs.rebuild == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh api -X PATCH "orgs/${GHCR_ORG}/packages/container/${GHCR_IMAGE}" \
+            -f visibility=public \
+            --jq '"package \(.name) -> visibility: \(.visibility)"'
+
+      - name: Verify the image is anonymously pullable (Serve's exact path)
+        if: steps.tag.outputs.rebuild == 'true'
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          token=$(curl -fsSL "https://ghcr.io/token?scope=repository:${GHCR_ORG}/${GHCR_IMAGE}:pull" \
+            | python3 -c "import json,sys; print(json.load(sys.stdin).get('token',''))")
+          code=$(curl -s -o /dev/null -w '%{http_code}' \
+            -H "Authorization: Bearer ${token}" \
+            -H "Accept: application/vnd.oci.image.index.v1+json,application/vnd.docker.distribution.manifest.list.v2+json" \
+            "https://ghcr.io/v2/${GHCR_ORG}/${GHCR_IMAGE}/manifests/${TAG}")
+          if [ "${code}" != "200" ]; then
+            echo "::error::Image is not anonymously pullable (HTTP ${code}); Serve cannot fetch it."
+            exit 1
+          fi
+          echo "Anonymous pull check: OK (HTTP 200) for ${GHCR_ORG}/${GHCR_IMAGE}:${TAG}"
+
       - name: Resolve digest for rollback pinning
         if: steps.tag.outputs.rebuild == 'false'
         id: digest

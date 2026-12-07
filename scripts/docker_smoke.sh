@@ -18,7 +18,9 @@ B="http://127.0.0.1:$PORT"
 VOL="$(mktemp -d)"
 CONTAINER="cellgemma-smoke-$$"
 TMP="$(mktemp)"
-trap 'docker rm -f "$CONTAINER" >/dev/null 2>&1 || true; rm -rf "$VOL" "$TMP"' EXIT
+# Job data inside $VOL is written by the container as uid 1000; make everything
+# removable by the caller before deleting (deletion needs write on the directory).
+trap 'docker rm -f "$CONTAINER" >/dev/null 2>&1 || true; chmod -R a+w "$VOL" 2>/dev/null || true; rm -rf "$VOL" "$TMP" 2>/dev/null || true' EXIT
 
 echo "==> [1/4] Building $IMAGE ($PLATFORM)"
 docker build -f Dockerfile.serve --platform "$PLATFORM" -t "$IMAGE" .

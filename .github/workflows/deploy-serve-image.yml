@@ -41,6 +41,9 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Install uv
+        run: pip install --quiet uv
+
       # Generated chunk/tmp files must never reach the image, even if one is committed.
       - name: Clean generated artifacts
         run: |
@@ -70,10 +73,6 @@ jobs:
             echo "tag=$(date -u +%Y%m%d-%H%M%S)-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
             echo "rebuild=true" >> "$GITHUB_OUTPUT"
           fi
-
-      - name: Set up uv
-        if: steps.tag.outputs.rebuild == 'true'
-        uses: astral-sh/setup-uv@v5
 
       # The real image, real volume layout, 12 HTTP checks — the image is only pushed
       # when all of them pass.

@@ -28,7 +28,7 @@ jobs:
     outputs:
       image_tag: ${{ steps.tag.outputs.tag }}
       image_ref: ${{ steps.image_ref.outputs.value }}
-      image_digest: ${{ steps.push.outputs.digest }}
+      image_digest: ${{ steps.push.outputs.digest || steps.digest.outputs.digest }}
     steps:
       - name: Verify GHCR configuration
         run: |
@@ -96,7 +96,7 @@ jobs:
 
       - name: Resolve digest for rollback pinning
         if: steps.tag.outputs.rebuild == 'false'
-        id: push
+        id: digest
         run: |
           digest=$(docker buildx imagetools inspect "${REGISTRY}/${IMAGE_NAME}:${{ steps.tag.outputs.tag }}" 2>/dev/null \
             | grep -m1 -oE 'sha256:[a-f0-9]{64}' || echo "sha256:unresolved")
@@ -117,7 +117,7 @@ jobs:
           echo "Full reference: ${REGISTRY}/${IMAGE_NAME}:${TAG}@${DIGEST}"
         env:
           TAG: ${{ steps.tag.outputs.tag }}
-          DIGEST: ${{ steps.push.outputs.digest }}
+          DIGEST: ${{ steps.push.outputs.digest || steps.digest.outputs.digest }}
 
   deploy-serve:
     runs-on: ubuntu-latest

@@ -45,6 +45,11 @@ screens, tests) is unchanged. CI/CD follows the Mechanome production blueprint.
 0. **PAUSED** — operator is looking for alternative hosting options. If Serve is abandoned:
    the image, `start-script.sh` and CI are portable (any Docker host + volume works); the
    Serve-specific surface is the Playwright deployer + the serve@ email only.
+   **The 15.6 GB model was deleted from this machine (2026-12-07, operator request) —
+   re-download it first on resume:**
+   `.venv/bin/python scripts/download_model.py --local-dir models/cellgemma-e4b`
+   (pinned revision `6212145e…`, writes `.cellgemma_revision`; `--helpers-only` fetches
+   just the ~144 MB of non-weight files, e.g. for a CI-style check).
 1. **Add the `DOCKERHUB_TOKEN` secret** (blocks image publishing): hub.docker.com →
    Settings → Security → New Access Token (Read/Write) → GitHub repo → Settings →
    Environments → `cellgemma-serve` → Secrets. Until then every deploy run fails at its

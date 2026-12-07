@@ -93,3 +93,9 @@ _Dated step-by-step change log. Newest last._
       up; MDM2/SMAD3 down)
     - Performance note: official app on MPS bf16 (eager attention) ≈ 0.5 tok/s, 186 s
       for the 180-token request — *slower* than our int8 CPU port (0.73 tok/s)
+19. Model weights deleted from this machine (operator request, 2026-12-07):
+    `models/cellgemma-e4b` (15 GB) removed to free space during the pause. Re-download
+    on resume: `.venv/bin/python scripts/download_model.py --local-dir
+    models/cellgemma-e4b` (pinned revision `6212145e0131d3744171739ea5232afc6aaa7c76`).
+    HANDOFF.md item 0 now leads with this. The HF Space clone
+    (`../cellgemma-hf-space`) remains, ready to re-run once the model is back.

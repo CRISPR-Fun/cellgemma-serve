@@ -78,3 +78,18 @@ _Dated step-by-step change log. Newest last._
     from `deploy-serve-image.yml` — it now runs only on manual workflow dispatch (CI
     test runs are unaffected and stay on). Resumption = re-add the two-line push
     trigger (comment in the file header).
+18. Google's official Space app validated locally (cloned to `../cellgemma-hf-space`):
+    `google/cellgemma` HF Space (Gradio + custom FastAPI studio, transformers+torch,
+    MPS on Mac). Patched `engine.py` minimally so `CELLGEMMA_MODEL_ID` accepts a local
+    directory (`_fetch_file`: local path if a dir, else `hf_hub_download`) — the
+    already-downloaded 15.6 GB was reused, no re-download. Ran with the local model:
+    - Model load: 15.5 GB bf16 → MPS in ~60 s
+    - API checks pass: bootstrap (5 presets, 19,881 KG genes, tahoe 19,720-gene baseline
+      ≡ ours), RDKit molecule (panobinostat OK), STRING gene graph (MYC 10 partners)
+    - **Golden parity: prompt tokenizes to exactly 4,128 tokens in Google's own app —
+      independent confirmation our ported prompt builder is byte-exact**
+    - End-to-end prediction (panobinostat 0.5 µM, tahoe cell 0, greedy, 180 tokens):
+      90/90 signed gene tokens, plausible HDACi response (HSP90AA1/H3-3B/H1-0/TOP2A
+      up; MDM2/SMAD3 down)
+    - Performance note: official app on MPS bf16 (eager attention) ≈ 0.5 tok/s, 186 s
+      for the 180-token request — *slower* than our int8 CPU port (0.73 tok/s)

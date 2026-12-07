@@ -16,5 +16,5 @@ e2e
 scripts
 notebooks
 tests
-uv.lock.disabled
+uv.lock
 README.md.bak

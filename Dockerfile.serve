@@ -18,14 +18,16 @@ ENV PIP_DISABLE_PIP_VERSION_CHECK=1 \
     UV_LINK_MODE=copy
 RUN pip install --no-cache-dir "uv==0.11.9"
 WORKDIR /app
-COPY pyproject.toml uv.lock README.md ./
-COPY src ./src
-# Dependencies only (the project itself ships as source in the final stage, same as the
-# public repository — there is nothing to hide). torch comes from the PyTorch CPU index
-# first so the lock's default (CUDA) wheel is never pulled.
+COPY requirements/linux-py312.txt ./
+# Fully pinned dependencies for x86_64 linux / Python 3.12 (generated with
+# `uv pip compile --python-platform x86_64-unknown-linux-gnu`; see requirements/README).
+# The PyTorch CPU index supplies torch (the ==2.15.0 pin matches the +cpu wheel), so the
+# ~2.5 GB CUDA build is never pulled. The project itself ships as source in the final
+# stage, same as the public repository — there is nothing to hide.
 RUN uv venv /app/.venv --python 3.12 \
-    && uv pip install --python /app/.venv --extra-index-url https://download.pytorch.org/whl/cpu "torch==2.15.0" \
-    && uv sync --frozen --no-install-project --no-dev --extra engine --python /app/.venv
+    && uv pip install --python /app/.venv --no-cache \
+        --extra-index-url https://download.pytorch.org/whl/cpu \
+        -r requirements/linux-py312.txt
 
 FROM python:3.12-slim
 RUN useradd --create-home --uid 1000 appuser \

@@ -98,4 +98,13 @@ _Dated step-by-step change log. Newest last._
     on resume: `.venv/bin/python scripts/download_model.py --local-dir
     models/cellgemma-e4b` (pinned revision `6212145e0131d3744171739ea5232afc6aaa7c76`).
     HANDOFF.md item 0 now leads with this. The HF Space clone
-    (`../cellgemma-hf-space`) remains, ready to re-run once the model is back.
+    (`../cellgemma-hf-space`) remains as a reference (its test venv was
+    removed; recreate with `uv venv .venv --python 3.12 && uv pip install -r requirements.txt`).
+20. Final cleanup (operator request, 2026-12-07): killed the orphaned Space app
+    (the earlier SIGTERM hit the shell wrapper; the python child kept serving 7860);
+    removed test artifacts from `cellgemma-serve/` (`data/` logs+sqlite from local
+    runs, `__pycache__`, `.pytest_cache`) and the Space clone's 1 GB test venv.
+    Kept: `cellgemma-serve/.venv` (the resume command depends on it), the Space
+    clone + `cellgemma-mlx` (14 MB upstream reference), all docs. Docker state was
+    already empty (no containers/images/volumes/networks). Unrelated user process
+    `~/Downloads/SR_app/run_app.py` (Nov 30) left untouched.

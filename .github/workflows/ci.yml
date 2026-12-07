@@ -14,7 +14,7 @@ jobs:
       - uses: astral-sh/setup-uv@v5
       - name: Install dependencies
         run: uv sync --extra dev
-      - name: Run pytest (offline: FakeStore + mock engine, no weights, no torch)
+      - name: "Run pytest (offline: FakeStore + mock engine, no weights, no torch)"
         run: uv run pytest -q
 
   real-assets:

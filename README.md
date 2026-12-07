@@ -82,6 +82,9 @@ https://cellgemma.serve.scilifelab.se
 Key properties (details in [docs/DEPLOY.md](docs/DEPLOY.md), [docs/CI_CD.md](docs/CI_CD.md),
 [docs/OPS.md](docs/OPS.md)):
 
+- **Slim image (~1.2 GB on disk)**: torch-CPU + the science stack only — the 15.6 GB of
+  weights is *not* in the image (it lives on the volume). `scripts/docker_smoke.sh`
+  enforces a < 4 GB size guard so CUDA-dep regressions fail CI loudly.
 - **Least-memory design**: int8 quantization is the default (≈ 11 GB peak); bf16 full
   precision on the same tier; int4 as a documented exploration-only mode. Weights are
   never in the image — they live on the project volume, verified by manifest on every boot.

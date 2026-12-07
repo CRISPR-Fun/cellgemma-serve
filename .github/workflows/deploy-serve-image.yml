@@ -1,4 +1,4 @@
-name: Deploy Serve image to GHCR
+name: Deploy Serve image to Docker Hub
 
 on:
   push:
@@ -10,13 +10,15 @@ on:
         required: false
         default: ""
 
-# Registry image must stay PUBLIC: Serve re-fetches images and cannot pull private ones.
-# GHCR package name is lowercase: ghcr.io/crispr-fun/cellgemma-serve
+# Registry image must stay PUBLIC: Serve re-fetches images anonymously.
+# Docker Hub (account mobasherbarsi, repo cellgemma-serve, public) — same pattern as the
+# Mechanome reference project. The pipeline creates the public repo if missing, and fails
+# loudly if the pushed image is not anonymously pullable (Serve's exact fetch path).
 env:
-  REGISTRY: ghcr.io
-  GHCR_ORG: ${{ vars.GHCR_ORG }}       # crispr-fun
-  GHCR_IMAGE: ${{ vars.GHCR_IMAGE }}   # cellgemma-serve
-  IMAGE_NAME: ${{ vars.GHCR_ORG }}/${{ vars.GHCR_IMAGE }}
+  REGISTRY: docker.io
+  DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}   # mobasherbarsi
+  DOCKERHUB_IMAGE: ${{ vars.DOCKERHUB_IMAGE }}         # cellgemma-serve
+  IMAGE_NAME: ${{ vars.DOCKERHUB_USERNAME }}/${{ vars.DOCKERHUB_IMAGE }}
 
 jobs:
   publish-image:
@@ -24,16 +26,17 @@ jobs:
     environment: cellgemma-serve
     permissions:
       contents: read
-      packages: write
     outputs:
       image_tag: ${{ steps.tag.outputs.tag }}
       image_ref: ${{ steps.image_ref.outputs.value }}
       image_digest: ${{ steps.push.outputs.digest || steps.digest.outputs.digest }}
     steps:
-      - name: Verify GHCR configuration
+      - name: Verify Docker Hub configuration
+        env:
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
         run: |
-          if [ -z "${GHCR_ORG}" ] || [ -z "${GHCR_IMAGE}" ]; then
-            echo "::error::Missing GHCR_ORG / GHCR_IMAGE in the 'cellgemma-serve' environment."
+          if [ -z "${DOCKERHUB_USERNAME}" ] || [ -z "${DOCKERHUB_IMAGE}" ] || [ -z "${DOCKERHUB_TOKEN}" ]; then
+            echo "::error::Missing DOCKERHUB_USERNAME / DOCKERHUB_IMAGE (environment variables) or DOCKERHUB_TOKEN (environment secret)."
             exit 1
           fi
           echo "Publishing to: ${REGISTRY}/${IMAGE_NAME}"
@@ -52,15 +55,57 @@ jobs:
           rm -rf .e2e-data models data .pytest_cache
           rm -f .DS_Store
 
+      - name: Resolve Docker Hub API token
+        id: auth
+        env:
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          # Access tokens work directly as Bearer; account passwords need a login round-trip.
+          status=$(curl -s -o /dev/null -w "%{http_code}" \
+            -H "Authorization: Bearer ${DOCKERHUB_TOKEN}" \
+            "https://hub.docker.com/v2/repositories/${DOCKERHUB_USERNAME}/${DOCKERHUB_IMAGE}/tags?page_size=1")
+          if [ "${status}" = "200" ] || [ "${status}" = "404" ]; then
+            printf "%s" "${DOCKERHUB_TOKEN}" > /tmp/dockerhub_token
+          else
+            token=$(curl -fsSL -X POST "https://hub.docker.com/v2/users/login" \
+              -H "Content-Type: application/json" \
+              --data "{\"username\":\"${DOCKERHUB_USERNAME}\",\"password\":\"${DOCKERHUB_TOKEN}\"}" \
+              | python3 -c "import json,sys; print(json.load(sys.stdin).get('token',''))")
+            [ -n "${token}" ] || { echo "::error::Could not resolve a Docker Hub API token."; exit 1; }
+            printf "%s" "${token}" > /tmp/dockerhub_token
+          fi
+          echo "ok=true" >> "$GITHUB_OUTPUT"
+
+      # Serve must be able to pull the image anonymously, so the repository must exist
+      # and be PUBLIC. Create it if missing (409 = already exists, fine) and force
+      # public visibility.
+      - name: Ensure Docker Hub repository exists and is public
+        env:
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          token=$(cat /tmp/dockerhub_token)
+          code=$(curl -s -o /tmp/dh_create.json -w '%{http_code}' -X POST \
+            -H "Authorization: Bearer ${token}" -H "Content-Type: application/json" \
+            "https://hub.docker.com/v2/repositories/${DOCKERHUB_USERNAME}/" \
+            --data "{\"name\":\"${DOCKERHUB_IMAGE}\",\"repository_type\":\"image\",\"namespace\":\"${DOCKERHUB_USERNAME}\",\"private\":false}")
+          if [ "${code}" != "201" ] && [ "${code}" != "409" ]; then
+            echo "::error::Could not create Docker Hub repository (HTTP ${code}):"
+            cat /tmp/dh_create.json; echo
+            exit 1
+          fi
+          curl -s -o /dev/null -w "repository visibility PATCH: HTTP %{http_code}\n" -X PATCH \
+            -H "Authorization: Bearer ${token}" -H "Content-Type: application/json" \
+            "https://hub.docker.com/v2/repositories/${DOCKERHUB_USERNAME}/${DOCKERHUB_IMAGE}/" \
+            --data '{"private":false}'
+
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
-      - name: Login to GHCR
+      - name: Login to Docker Hub
         uses: docker/login-action@v3
         with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+          username: ${{ env.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
 
       - name: Compute immutable tag
         id: tag
@@ -93,33 +138,24 @@ jobs:
           push: true
           tags: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ steps.tag.outputs.tag }}
 
-      # Serve pulls the image ANONYMOUSLY, so the package must stay public. GHCR org
-      # packages are created private by default — force public on every publish.
-      - name: Ensure GHCR package is public (Serve must pull it anonymously)
-        if: steps.tag.outputs.rebuild == 'true'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          gh api -X PATCH "orgs/${GHCR_ORG}/packages/container/${GHCR_IMAGE}" \
-            -f visibility=public \
-            --jq '"package \(.name) -> visibility: \(.visibility)"'
-
+      # Serve's exact fetch path: anonymous registry token + manifest lookup, no
+      # credentials. The run fails loudly if the image is not publicly pullable.
       - name: Verify the image is anonymously pullable (Serve's exact path)
         if: steps.tag.outputs.rebuild == 'true'
         env:
           TAG: ${{ steps.tag.outputs.tag }}
         run: |
-          token=$(curl -fsSL "https://ghcr.io/token?scope=repository:${GHCR_ORG}/${GHCR_IMAGE}:pull" \
+          token=$(curl -fsSL "https://auth.docker.io/token?service=registry.docker.io&scope=repository:${IMAGE_NAME}:pull" \
             | python3 -c "import json,sys; print(json.load(sys.stdin).get('token',''))")
           code=$(curl -s -o /dev/null -w '%{http_code}' \
             -H "Authorization: Bearer ${token}" \
             -H "Accept: application/vnd.oci.image.index.v1+json,application/vnd.docker.distribution.manifest.list.v2+json" \
-            "https://ghcr.io/v2/${GHCR_ORG}/${GHCR_IMAGE}/manifests/${TAG}")
+            "https://registry-1.docker.io/v2/${IMAGE_NAME}/manifests/${TAG}")
           if [ "${code}" != "200" ]; then
             echo "::error::Image is not anonymously pullable (HTTP ${code}); Serve cannot fetch it."
             exit 1
           fi
-          echo "Anonymous pull check: OK (HTTP 200) for ${GHCR_ORG}/${GHCR_IMAGE}:${TAG}"
+          echo "Anonymous pull check: OK (HTTP 200) for ${IMAGE_NAME}:${TAG}"
 
       - name: Resolve digest for rollback pinning
         if: steps.tag.outputs.rebuild == 'false'
@@ -207,69 +243,102 @@ jobs:
         env:
           SERVE_APP_ID: ${{ vars.SERVE_APP_ID }}
 
-  cleanup-ghcr-tags:
+  cleanup-dockerhub-tags:
     runs-on: ubuntu-latest
     needs: publish-image
     if: needs.publish-image.result == 'success'
     environment: cellgemma-serve
     permissions:
       contents: read
-      packages: write
     env:
-      GHAPI: https://api.github.com
-      GHCR_IMAGE: ${{ vars.GHCR_IMAGE }}
-      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      # Only the tag this run published is kept; every older version is deleted.
+      REGISTRY_API: https://hub.docker.com
+      NAMESPACE: ${{ vars.DOCKERHUB_USERNAME }}
+      REPOSITORY: ${{ vars.DOCKERHUB_IMAGE }}
+      DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
+      DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+      # Only the tag this run published is kept; every older tag is deleted.
       KEEP_LATEST: "1"
     steps:
-      - name: Verify GHCR configuration
+      - name: Verify Docker Hub configuration
         run: |
-          if [ -z "${GHCR_IMAGE}" ]; then
-            echo "::warning::Missing GHCR_IMAGE; skipping tag cleanup."
+          if [ -z "${DOCKERHUB_USERNAME}" ] || [ -z "${REPOSITORY}" ] || [ -z "${DOCKERHUB_TOKEN}" ]; then
+            echo "::warning::Missing Docker Hub configuration; skipping tag cleanup."
             exit 0
           fi
 
-      - name: Verify token can see the package
+      - name: Resolve Docker Hub API token
+        id: auth
         run: |
-          curl -fsSL -H "Authorization: Bearer ${GITHUB_TOKEN}" \
-            -H "Accept: application/vnd.github+json" \
-            "${GHAPI}/user/packages/container/${GHCR_IMAGE}" > /dev/null \
-            || { echo "::warning::Cannot see the ${GHCR_IMAGE} package yet; skipping cleanup."; exit 0; }
+          status=$(curl -s -o /dev/null -w "%{http_code}" \
+            -H "Authorization: Bearer ${DOCKERHUB_TOKEN}" \
+            "${REGISTRY_API}/v2/repositories/${NAMESPACE}/${REPOSITORY}/tags?page_size=1")
+          if [ "${status}" = "200" ] || [ "${status}" = "404" ]; then
+            printf "%s" "${DOCKERHUB_TOKEN}" > /tmp/dockerhub_token
+            exit 0
+          fi
+          login_json=$(curl -fsSL -X POST "${REGISTRY_API}/v2/users/login" \
+            -H "Content-Type: application/json" \
+            --data "{\"username\":\"${DOCKERHUB_USERNAME}\",\"password\":\"${DOCKERHUB_TOKEN}\"}")
+          token=$(printf "%s" "${login_json}" | python3 -c "import json,sys; print(json.load(sys.stdin).get('token',''))")
+          if [ -z "${token}" ]; then
+            echo "::error::Could not resolve a Docker Hub API token."
+            exit 1
+          fi
+          printf "%s" "${token}" > /tmp/dockerhub_token
 
-      - name: Keep newest version, delete older ones
+      - name: Keep latest tag and delete older tags
         continue-on-error: true
         run: |
-          # List versions newest-first; keep the newest KEEP_LATEST, delete the rest.
-          versions=$(curl -fsSL -H "Authorization: Bearer ${GITHUB_TOKEN}" \
-            -H "Accept: application/vnd.github+json" \
-            "${GHAPI}/user/packages/container/${GHCR_IMAGE}/versions?per_page=100" \
-            | python3 -c "
+          token=$(cat /tmp/dockerhub_token)
+          page=1
+          all_tags=()
+          while :; do
+            json=$(curl -fsSL -H "Authorization: Bearer ${token}" \
+              "${REGISTRY_API}/v2/repositories/${NAMESPACE}/${REPOSITORY}/tags?page_size=100&page=${page}")
+            mapfile -t page_tags < <(printf "%s" "${json}" | python3 -c "
           import json, sys
-          rows = json.load(sys.stdin)
-          rows.sort(key=lambda v: v['created_at'], reverse=True)
-          for v in rows:
-              print(v['id'], v['created_at'])
+          rows = json.load(sys.stdin).get('results', [])
+          rows.sort(key=lambda t: t.get('last_updated') or '', reverse=True)
+          for t in rows:
+              print(t['name'])
           ")
-          total=$(printf '%s\n' "$versions" | grep -c . || true)
-          echo "Found ${total} published version(s)"
-          if [ "$total" -le "${KEEP_LATEST}" ]; then
-            echo "No cleanup needed."
+            if [ "${#page_tags[@]}" -eq 0 ]; then
+              break
+            fi
+            all_tags+=("${page_tags[@]}")
+            if [ "${#page_tags[@]}" -lt 100 ]; then
+              break
+            fi
+            page=$((page + 1))
+          done
+
+          if [ "${#all_tags[@]}" -le "${KEEP_LATEST}" ]; then
+            echo "No cleanup needed. Tags: ${all_tags[*]}"
             exit 0
           fi
-          n=0
-          while read -r id created; do
-            n=$((n + 1))
-            if [ "$n" -le "${KEEP_LATEST}" ]; then
-              echo "Keeping: version ${id} (${created})"
+
+          keep_tags=("${all_tags[@]:0:KEEP_LATEST}")
+          declare -A keep_set=()
+          for tag in "${keep_tags[@]}"; do
+            keep_set["${tag}"]=1
+          done
+
+          echo "Found tags: ${all_tags[*]}"
+          echo "Keeping tags: ${keep_tags[*]}"
+
+          for tag in "${all_tags[@]}"; do
+            if [ -n "${keep_set[${tag}]+x}" ]; then
               continue
             fi
-            status=$(curl -s -o /tmp/ghcr_delete.json -w '%{http_code}' -X DELETE \
-              -H "Authorization: Bearer ${GITHUB_TOKEN}" \
-              "${GHAPI}/user/packages/container/${GHCR_IMAGE}/versions/${id}")
-            if [ "$status" != "202" ] && [ "$status" != "204" ]; then
-              echo "::error::Failed to delete GHCR version ${id} (HTTP ${status})."
-              cat /tmp/ghcr_delete.json || true
-            else
-              echo "Deleted: version ${id} (${created})"
+            url="${REGISTRY_API}/v2/repositories/${NAMESPACE}/${REPOSITORY}/tags/${tag}"
+            status=$(curl -s -o /tmp/dockerhub_delete_response.json -w "%{http_code}" \
+              -X DELETE -H "Authorization: Bearer ${token}" "${url}")
+            if [ "${status}" != "200" ] && [ "${status}" != "204" ]; then
+              echo "::error::Failed to delete Docker Hub tag ${tag} (HTTP ${status})."
+              cat /tmp/dockerhub_delete_response.json || true
+              echo ""
+              echo "Delete the old tags manually in Docker Hub if needed."
+              exit 1
             fi
-          done <<< "$versions"
+            echo "Deleted tag: ${tag}"
+          done

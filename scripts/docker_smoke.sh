@@ -25,6 +25,16 @@ trap 'docker rm -f "$CONTAINER" >/dev/null 2>&1 || true; chmod -R a+w "$VOL" 2>/
 echo "==> [1/4] Building $IMAGE ($PLATFORM)"
 docker build -f Dockerfile.serve --platform "$PLATFORM" -t "$IMAGE" .
 
+# The image must stay slim: the 15.6 GB model is NOT in the image (it lives on the
+# volume). A bloated image means CUDA deps (nvidia/*, triton) came back through a
+# dependency drift — fail the gate instead of shipping a multi-GB image to Serve.
+IMG_GB=$(docker image inspect "$IMAGE" --format '{{.Size}}' | awk '{printf "%.1f", $1/1e9}')
+echo "    image size: ${IMG_GB} GB (guard: < 4 GB)"
+if ! python3 -c "import sys; sys.exit(0 if float('${IMG_GB}') < 4.0 else 1)"; then
+  echo "FAIL  image is ${IMG_GB} GB — check for CUDA dependencies (nvidia/*, triton) in site-packages"
+  exit 1
+fi
+
 echo "==> [2/4] Seeding helper files into a temp volume (144 MB, pinned revision)"
 uv run python scripts/download_model.py --local-dir "$VOL/models/cellgemma-e4b" --helpers-only
 # The container runs as uid 1000; mktemp dirs are 700 owned by the caller, so the

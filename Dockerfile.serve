@@ -24,6 +24,9 @@ COPY requirements/linux-py312.txt /app/requirements/linux-py312.txt
 # The PyTorch CPU index supplies torch (the ==2.15.0 pin matches the +cpu wheel), so the
 # ~2.5 GB CUDA build is never pulled. The project itself ships as source in the final
 # stage, same as the public repository — there is nothing to hide.
+# The pins already resolve torch to the +cpu wheel (compiled WITH the PyTorch CPU index,
+# see requirements/README.md) — the PyPI torch wheel drags ~4.3 GB of CUDA deps
+# (nvidia/*, triton) into the image, so the +cpu pin is load-bearing.
 # --index-strategy unsafe-best-match: the PyTorch CPU index mirrors a few packages
 # (e.g. certifi) at versions that don't match our pins; with the default strategy uv
 # would reject them instead of falling through to PyPI. Both indexes are trusted.

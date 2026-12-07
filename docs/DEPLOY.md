@@ -99,16 +99,27 @@ start — a partial/corrupt upload **fails loudly** with a FATAL log (visible in
 
 Repository **Settings → Environments → `cellgemma-serve`**:
 
-| Kind | Name | Value |
-|---|---|---|
-| Variable | `GHCR_ORG` | `crispr-fun` |
-| Variable | `GHCR_IMAGE` | `cellgemma-serve` |
-| Variable | `SERVE_APP_ID` | (from §2.4) |
-| Secret | `SERVE_EMAIL` | (your Serve login) |
-| Secret | `SERVE_PASSWORD` | (your Serve password) |
+| Kind | Name | Value | Status |
+|---|---|---|---|
+| Variable | `DOCKERHUB_USERNAME` | `mobasherbarsi` | ✅ set |
+| Variable | `DOCKERHUB_IMAGE` | `cellgemma-serve` | ✅ set |
+| Secret | `DOCKERHUB_TOKEN` | (Docker Hub access token, Read/Write) | ⚠️ **you must add** |
+| Variable | `SERVE_APP_ID` | (from §2.4) | when the app exists |
+| Secret | `SERVE_EMAIL` | (your Serve login) | optional (manual fallback works) |
+| Secret | `SERVE_PASSWORD` | (your Serve password) | optional (manual fallback works) |
 
-`GITHUB_TOKEN` (automatic) handles the GHCR push and the tag-cleanup API — the repo is
-public, so the package is public too (required by Serve).
+**Docker Hub token (the one thing to add):** https://hub.docker.com/settings/security →
+*New Access Token* → name it e.g. `cellgemma-serve-ci` (Read/Write) → paste the value
+into the GitHub environment secret `DOCKERHUB_TOKEN`. (Your account password also works
+— the workflow resolves a JWT for it — but a token is safer.)
+
+Why Docker Hub (and why the pipeline is belt-and-braces): Serve pulls images
+**without credentials**, so the repository must be public and the image anonymously
+pullable. The workflow therefore (a) **creates** `mobasherbarsi/cellgemma-serve` as
+public if it does not exist yet, (b) forces `private:false` on it, (c) pushes only
+after the 12-check smoke passes, and (d) verifies Serve's exact fetch path — anonymous
+registry token + manifest lookup, must be HTTP 200 — and **fails the run** otherwise.
+Tag cleanup keeps only the newest tag.
 
 ## 5. First deploy
 

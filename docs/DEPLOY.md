@@ -1,5 +1,6 @@
 # Deploying to SciLifeLab Serve
-**Status: ready for first deploy · Dated 2026-12-07**
+**Status: PAUSED 2026-12-07 — operator is evaluating alternative hosting options. Everything
+below is built and current; resume via `HANDOFF.md` → "Left (in order)". · Dated 2026-12-07**
 
 Operational guide for getting `cellgemma.serve.scilifelab.se` live. Pipeline details in
 [CI_CD.md](CI_CD.md); day-2 operations in [OPS.md](OPS.md).

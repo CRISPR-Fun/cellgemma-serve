@@ -1,5 +1,6 @@
 # Operations
-**Status: template (fill the release log from the first deploy) · Dated 2026-12-07**
+**Status: PAUSED 2026-12-07 — no Serve deployment yet; release log fills in on the first
+deploy. · Dated 2026-12-07**
 
 ## Release log
 
@@ -9,6 +10,13 @@
 
 (Each publish job prints: `Full reference: docker.io/mobasherbarsi/cellgemma-serve:<tag>@sha256:…`
 — copy it here. Rollbacks use the previous row.)
+
+Registry-publish history (before the active registry): one experimental image was published
+to **GHCR** on 2026-12-07 — `ghcr.io/crispr-fun/cellgemma-serve:20261207-121937-73dbdac`
+(digest `sha256:7509ec8ee51378eb80d9f534495492114e1b2aa6816fe677687d8357ad6887c2`) —
+*before* the registry switch to Docker Hub. That GHCR package is private (org default) and
+superseded; optionally delete it from the GitHub UI (org `crispr-fun` → Packages) — CI
+tokens lack packages scopes, so it can't be removed from the pipeline.
 
 ## Daily checks (2 min, after any deploy)
 

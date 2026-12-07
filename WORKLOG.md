@@ -40,4 +40,37 @@ _Dated step-by-step change log. Newest last._
 11. CI/CD fixed through first runs: duplicate step-id in the deploy workflow (workflow-level
     rejection), setup-uv post-run cache-prune flake (replaced with `pip install uv`),
     GHCR environment created with `GHCR_ORG`/`GHCR_IMAGE` vars — first public image
-    publishes on the next green run.
+    publishes on the next green run.12. Registry switched GHCR → Docker Hub (operator decision; GHCR org packages are created
+    *private* and CI's GITHUB_TOKEN got 404/403 on the visibility PATCH — no packages
+    scopes locally either). New deploy workflow (MM_app pattern): resolves a Docker Hub
+    API token, auto-creates `mobasherbarsi/cellgemma-serve` as public, forces
+    `private:false`, builds (smoke 12/12 first), pushes the immutable tag, then verifies
+    Serve's exact anonymous-pull path (registry token + manifest → must be 200) and
+    fails the run otherwise; tag-cleanup keeps the newest. Env vars
+    `DOCKERHUB_USERNAME`/`DOCKERHUB_IMAGE` set on the `cellgemma-serve` environment;
+    `DOCKERHUB_TOKEN` secret still owed by the operator (runs fail at the fail-fast
+    config check until then — expected).
+13. Image slimmed **17.6 GB → ~3.3 GB** (1.2 GB on disk). Root cause: `uv pip compile`
+    without the PyTorch CPU index resolved torch from PyPI's CUDA build and pinned 16
+    `nvidia-*` deps + triton (4.3 GB) into a CPU image. Pins regenerated with
+    `--extra-index-url https://download.pytorch.org/whl/cpu` → `torch==2.15.0+cpu`,
+    zero CUDA packages. Permanent guard: `docker_smoke.sh` fails if the built image
+    exceeds 4 GB. `requirements/README.md` documents the resolver requirement.
+14. Real-model verification in Docker: `docker compose up --build` (mounts `./models`
+    read-only at `/home/data`) booted the actual int8 engine inside the container
+    (backend `openai-server`, 13 decoders, UI + predictions). Also cleared a stale
+    mock-mode uvicorn left from E2E runs that shadowed 127.0.0.1:18792 (the
+    nohup/`$!` wrapper gotcha — check `lsof` for the real listener before killing).
+15. Serve hardware feasibility settled (docs/DEPLOY.md §0–1): the default 2 vCPU/4 GB
+    tier cannot hold any precision (4-bit *weights* alone are 4.5 GB); MLX is
+    Apple-only so the Mac 8-bit/4-bit table doesn't transfer; SciLifeLab OpenLLM is a
+    general-purpose catalog, not a substitute — CellGemma must run in-container
+    (its weights/decoders/controls are the app's function). serve@ email rewritten
+    with the tier ladder A40 (preferred; docs FAQ confirms A40s, time-sliced) →
+    12 vCPU/24 GB → absolute minimum 4 vCPU/16 GB running int4 (already implemented
+    in the engine, exploration-only quality) + 20 GB volume + optional 2 GB ingress.
+16. **PAUSED 2026-12-07** — operator is evaluating alternative hosting options.
+    Cleanup performed: `docker compose down`, all local `cellgemma-serve-*` images
+    removed, build cache pruned (~18.7 GB), ports 18790/18792 free. The 15.6 GB model
+    stays on disk at `models/cellgemma-e4b` (gitignored; verified intact, pinned
+    revision). Resumption: `docs/HANDOFF.md` → "Left (in order)".

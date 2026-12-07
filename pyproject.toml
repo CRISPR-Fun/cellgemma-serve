@@ -30,7 +30,8 @@ dependencies = [
 dev = ["pytest>=8", "jinja2>=3", "tokenizers>=0.22"]
 # CPU inference engine (model_server). In the Docker image torch is installed from the
 # CPU wheel index first (requirements/linux-py312.txt); see Dockerfile.serve.
-engine = ["torch>=2.6", "transformers>=5.26", "bitsandbytes>=0.45"]
+# `accelerate` is required by bitsandbytes 8-bit quantization (the int8 default).
+engine = ["torch>=2.6", "transformers>=5.26", "bitsandbytes>=0.45", "accelerate>=1.1"]
 # `cellgemma smiles` only
 chem = ["rdkit>=2024.3"]
 

@@ -1,0 +1,20 @@
+# Keep the build context small — models/ can be 15+ GB on a dev machine.
+.git
+.github
+.venv
+.pytest_cache
+__pycache__
+**/__pycache__
+*.pyc
+.DS_Store
+models
+data
+.e2e-data
+docs
+examples
+e2e
+scripts
+notebooks
+tests
+uv.lock.disabled
+README.md.bak

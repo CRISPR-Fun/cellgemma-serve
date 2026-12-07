@@ -1,0 +1,73 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  backend:
+    name: Backend + toolkit + model-server tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - name: Install dependencies
+        run: uv sync --extra dev
+      - name: Run pytest (offline: FakeStore + mock engine, no weights, no torch)
+        run: uv run pytest -q
+
+  real-assets:
+    name: Real-asset checks (token counts 4128/4484)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: uv sync --extra dev
+      - name: Download helper files only (144 MB, pinned revision — no weights)
+        run: uv run python scripts/download_model.py --local-dir /tmp/cellgemma-e4b --helpers-only
+      - name: Run real-asset tests
+        run: CELLGEMMA_MODEL_DIR=/tmp/cellgemma-e4b uv run pytest tests/test_real_assets.py -q
+
+  e2e:
+    name: Playwright E2E (mock mode)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: e2e/package-lock.json
+      - name: Backend deps
+        run: uv sync --extra dev
+      - name: E2E deps + browser
+        working-directory: e2e
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+      - name: Start app in mock mode
+        run: |
+          CELLGEMMA_BACKEND=mock CELLGEMMA_DATA_DIR=./.e2e-data CELLGEMMA_PRELOAD_ASSETS=0 \
+            nohup uv run uvicorn service.app.main:app --port 18792 > /tmp/e2e-app.log 2>&1 &
+          for i in $(seq 1 30); do
+            curl -fsS http://127.0.0.1:18792/healthz && break
+            sleep 2
+          done
+      - name: Run E2E
+        working-directory: e2e
+        env:
+          CI: "true"
+        run: npx playwright test
+      - name: App log on failure
+        if: failure()
+        run: cat /tmp/e2e-app.log
+
+  docker:
+    name: Docker build (Serve image)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the Serve image (linux/amd64)
+        run: docker build -f Dockerfile.serve --platform linux/amd64 -t cellgemma-serve-test .

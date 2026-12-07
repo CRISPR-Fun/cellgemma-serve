@@ -1,0 +1,248 @@
+name: Deploy Serve image to GHCR
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: "Deploy an existing tag instead of building a new one (rollback)"
+        required: false
+        default: ""
+
+# Registry image must stay PUBLIC: Serve re-fetches images and cannot pull private ones.
+# GHCR package name is lowercase: ghcr.io/crispr-fun/cellgemma-serve
+env:
+  REGISTRY: ghcr.io
+  GHCR_ORG: ${{ vars.GHCR_ORG }}       # crispr-fun
+  GHCR_IMAGE: ${{ vars.GHCR_IMAGE }}   # cellgemma-serve
+  IMAGE_NAME: ${{ vars.GHCR_ORG }}/${{ vars.GHCR_IMAGE }}
+
+jobs:
+  publish-image:
+    runs-on: ubuntu-latest
+    environment: cellgemma-serve
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      image_tag: ${{ steps.tag.outputs.tag }}
+      image_ref: ${{ steps.image_ref.outputs.value }}
+      image_digest: ${{ steps.push.outputs.digest }}
+    steps:
+      - name: Verify GHCR configuration
+        run: |
+          if [ -z "${GHCR_ORG}" ] || [ -z "${GHCR_IMAGE}" ]; then
+            echo "::error::Missing GHCR_ORG / GHCR_IMAGE in the 'cellgemma-serve' environment."
+            exit 1
+          fi
+          echo "Publishing to: ${REGISTRY}/${IMAGE_NAME}"
+
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # Generated chunk/tmp files must never reach the image, even if one is committed.
+      - name: Clean generated artifacts
+        run: |
+          find . -path ./.venv -prune -o -type d -name __pycache__ -print0 | xargs -0 rm -rf
+          find . -path ./.venv -prune -o -name '*.pyc' -print0 | xargs -0 rm -f
+          rm -rf .e2e-data models data .pytest_cache
+          rm -f .DS_Store
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Login to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Compute immutable tag
+        id: tag
+        run: |
+          if [ -n "${{ inputs.image_tag }}" ]; then
+            # Rollback: deploy an already-published tag; skip build+push below.
+            echo "tag=${{ inputs.image_tag }}" >> "$GITHUB_OUTPUT"
+            echo "rebuild=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "tag=$(date -u +%Y%m%d-%H%M%S)-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+            echo "rebuild=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Set up uv
+        if: steps.tag.outputs.rebuild == 'true'
+        uses: astral-sh/setup-uv@v5
+
+      # The real image, real volume layout, 12 HTTP checks — the image is only pushed
+      # when all of them pass.
+      - name: Run docker smoke test (real image, mock mode)
+        if: steps.tag.outputs.rebuild == 'true'
+        run: bash scripts/docker_smoke.sh
+        env:
+          PLATFORM: linux/amd64
+
+      - name: Build and push
+        if: steps.tag.outputs.rebuild == 'true'
+        id: push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile.serve
+          platforms: linux/amd64
+          push: true
+          tags: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ steps.tag.outputs.tag }}
+
+      - name: Resolve digest for rollback pinning
+        if: steps.tag.outputs.rebuild == 'false'
+        id: push
+        run: |
+          digest=$(docker buildx imagetools inspect "${REGISTRY}/${IMAGE_NAME}:${{ steps.tag.outputs.tag }}" 2>/dev/null \
+            | grep -m1 -oE 'sha256:[a-f0-9]{64}' || echo "sha256:unresolved")
+          echo "digest=${digest}" >> "$GITHUB_OUTPUT"
+
+      - name: Export image reference
+        id: image_ref
+        run: echo "value=${REGISTRY}/${IMAGE_NAME}:${TAG}" >> "$GITHUB_OUTPUT"
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+
+      - name: Show published image
+        run: |
+          echo "Registry: ${REGISTRY}"
+          echo "Image: ${IMAGE_NAME}"
+          echo "Tag: ${TAG}"
+          echo "Digest: ${DIGEST}"
+          echo "Full reference: ${REGISTRY}/${IMAGE_NAME}:${TAG}@${DIGEST}"
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+          DIGEST: ${{ steps.push.outputs.digest }}
+
+  deploy-serve:
+    runs-on: ubuntu-latest
+    needs: publish-image
+    if: needs.publish-image.result == 'success'
+    environment: cellgemma-serve
+    permissions:
+      contents: read
+    env:
+      SERVE_EMAIL: ${{ secrets.SERVE_EMAIL }}
+      SERVE_PASSWORD: ${{ secrets.SERVE_PASSWORD }}
+      NEW_IMAGE_REF: ${{ needs.publish-image.outputs.image_ref }}
+      DEPLOY_TIMEOUT_MINUTES: "30"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Check Serve automation credentials
+        id: serve_credentials
+        run: |
+          if [ -n "$SERVE_EMAIL" ] && [ -n "$SERVE_PASSWORD" ]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::SERVE_EMAIL/SERVE_PASSWORD/SERVE_APP_ID are not configured. Continuing with manual Serve update instructions."
+          fi
+
+      - name: Print manual Serve update instructions
+        if: steps.serve_credentials.outputs.configured == 'false'
+        run: |
+          echo "The new image was published successfully."
+          echo ""
+          echo "Manual Serve update required:"
+          echo "1. Open your Serve project → CellGemma app → Settings"
+          echo "2. Replace the image field with:"
+          echo "   $NEW_IMAGE_REF"
+          echo "3. Click Update and wait for the app to redeploy (first deploy: the model cold-start takes a few minutes)."
+          echo "4. Verify https://cellgemma.serve.scilifelab.se/healthz"
+
+      - name: Set up Node
+        if: steps.serve_credentials.outputs.configured == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install Serve deploy dependencies
+        if: steps.serve_credentials.outputs.configured == 'true'
+        working-directory: scripts/serve-deploy
+        run: npm ci
+
+      - name: Install Playwright browser
+        if: steps.serve_credentials.outputs.configured == 'true'
+        working-directory: scripts/serve-deploy
+        run: npx playwright install --with-deps chromium
+
+      - name: Update Serve app image (headless browser)
+        if: steps.serve_credentials.outputs.configured == 'true'
+        working-directory: scripts/serve-deploy
+        run: node deploy.mjs
+        env:
+          SERVE_APP_ID: ${{ vars.SERVE_APP_ID }}
+
+  cleanup-ghcr-tags:
+    runs-on: ubuntu-latest
+    needs: publish-image
+    if: needs.publish-image.result == 'success'
+    environment: cellgemma-serve
+    permissions:
+      contents: read
+      packages: write
+    env:
+      GHAPI: https://api.github.com
+      GHCR_IMAGE: ${{ vars.GHCR_IMAGE }}
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      # Only the tag this run published is kept; every older version is deleted.
+      KEEP_LATEST: "1"
+    steps:
+      - name: Verify GHCR configuration
+        run: |
+          if [ -z "${GHCR_IMAGE}" ]; then
+            echo "::warning::Missing GHCR_IMAGE; skipping tag cleanup."
+            exit 0
+          fi
+
+      - name: Verify token can see the package
+        run: |
+          curl -fsSL -H "Authorization: Bearer ${GITHUB_TOKEN}" \
+            -H "Accept: application/vnd.github+json" \
+            "${GHAPI}/user/packages/container/${GHCR_IMAGE}" > /dev/null \
+            || { echo "::warning::Cannot see the ${GHCR_IMAGE} package yet; skipping cleanup."; exit 0; }
+
+      - name: Keep newest version, delete older ones
+        continue-on-error: true
+        run: |
+          # List versions newest-first; keep the newest KEEP_LATEST, delete the rest.
+          versions=$(curl -fsSL -H "Authorization: Bearer ${GITHUB_TOKEN}" \
+            -H "Accept: application/vnd.github+json" \
+            "${GHAPI}/user/packages/container/${GHCR_IMAGE}/versions?per_page=100" \
+            | python3 -c "
+          import json, sys
+          rows = json.load(sys.stdin)
+          rows.sort(key=lambda v: v['created_at'], reverse=True)
+          for v in rows:
+              print(v['id'], v['created_at'])
+          ")
+          total=$(printf '%s\n' "$versions" | grep -c . || true)
+          echo "Found ${total} published version(s)"
+          if [ "$total" -le "${KEEP_LATEST}" ]; then
+            echo "No cleanup needed."
+            exit 0
+          fi
+          n=0
+          while read -r id created; do
+            n=$((n + 1))
+            if [ "$n" -le "${KEEP_LATEST}" ]; then
+              echo "Keeping: version ${id} (${created})"
+              continue
+            fi
+            status=$(curl -s -o /tmp/ghcr_delete.json -w '%{http_code}' -X DELETE \
+              -H "Authorization: Bearer ${GITHUB_TOKEN}" \
+              "${GHAPI}/user/packages/container/${GHCR_IMAGE}/versions/${id}")
+            if [ "$status" != "202" ] && [ "$status" != "204" ]; then
+              echo "::error::Failed to delete GHCR version ${id} (HTTP ${status})."
+              cat /tmp/ghcr_delete.json || true
+            else
+              echo "Deleted: version ${id} (${created})"
+            fi
+          done <<< "$versions"

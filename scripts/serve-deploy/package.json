@@ -1,0 +1,13 @@
+{
+  "name": "cellgemma-serve-deploy",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Headless-browser updater for the CellGemma app on SciLifeLab Serve",
+  "scripts": {
+    "deploy": "node deploy.mjs"
+  },
+  "devDependencies": {
+    "playwright": "^1.54.0"
+  }
+}

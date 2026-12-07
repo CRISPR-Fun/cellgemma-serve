@@ -1,0 +1,51 @@
+# syntax=docker/dockerfile:1
+#
+# SciLifeLab Serve image for CellGemma: ONE container serving the web app (API + SPA on
+# port 8000) and the CPU model server (loopback, port 18790).
+#
+# Contract (serve.scilifelab.se docs, "Other applications"):
+#   * runs as a non-root user with UID 1000
+#   * start script in the WORKDIR used as entrypoint
+#   * port in 3000-9999, bound to 0.0.0.0
+#   * linux/amd64; the image must remain publicly pullable forever
+#
+# Model weights are NOT in this image (15.6 GB would bloat every pull and the platform
+# re-fetches images periodically). They live on the project's persistent volume at
+# /home/data/models/cellgemma-e4b, uploaded once via the File Manager (docs/DEPLOY.md).
+
+FROM python:3.12-slim AS build
+ENV PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    UV_LINK_MODE=copy
+RUN pip install --no-cache-dir "uv==0.11.9"
+WORKDIR /app
+COPY pyproject.toml uv.lock README.md ./
+COPY src ./src
+# Dependencies only (the project itself ships as source in the final stage, same as the
+# public repository — there is nothing to hide). torch comes from the PyTorch CPU index
+# first so the lock's default (CUDA) wheel is never pulled.
+RUN uv venv /app/.venv --python 3.12 \
+    && uv pip install --python /app/.venv --extra-index-url https://download.pytorch.org/whl/cpu "torch==2.15.0" \
+    && uv sync --frozen --no-install-project --no-dev --extra engine --python /app/.venv
+
+FROM python:3.12-slim
+RUN useradd --create-home --uid 1000 appuser \
+    && grep -q '^appuser:x:1000:' /etc/passwd
+# Persistent project volume mount point (Serve requires /home or /srv prefixes).
+RUN mkdir -p /home/data && chown appuser:appuser /home/data && chmod 775 /home/data
+WORKDIR /app
+COPY --from=build /app/.venv /app/.venv
+COPY src ./src
+COPY service ./service
+COPY model_server ./model_server
+COPY LICENSE README.md ./
+COPY start-script.sh ./start-script.sh
+RUN chmod +x ./start-script.sh && chown -R appuser:appuser /app
+ENV HF_HUB_OFFLINE=1 \
+    PYTHONUNBUFFERED=1 \
+    CELLGEMMA_PRECISION=int8
+USER appuser
+EXPOSE 8000
+# start-period covers the 3-5 minute model cold start; after that the app answers in ms.
+HEALTHCHECK --interval=30s --timeout=10s --start-period=600s --retries=6 \
+    CMD /app/.venv/bin/python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=5).status == 200 else 1)" || exit 1
+CMD ["./start-script.sh"]

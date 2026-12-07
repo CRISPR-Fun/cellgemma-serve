@@ -1,0 +1,27 @@
+# Local development stack, mirroring the deployed container one-to-one:
+# the same image, weights read from ./models (mounted read-only at /home/data/models),
+# app data written to ./data (mounted at /home/data/data).
+#
+#   docker compose up --build        # real model (int8), http://127.0.0.1:18792
+#   CELLGEMMA_ENGINE=mock docker compose up   # no model needed
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile.serve
+    ports:
+      - "18792:8000"
+    environment:
+      CELLGEMMA_ENGINE: ${CELLGEMMA_ENGINE:-transformers}
+      CELLGEMMA_PRECISION: ${CELLGEMMA_PRECISION:-int8}
+      # The dev machine is the only caller.
+      CELLGEMMA_ALLOWED_HOSTS: 127.0.0.1,localhost
+    volumes:
+      - ./models:/home/data/models:ro
+      - ./data:/home/data/data
+    healthcheck:
+      test: ["CMD", "/app/.venv/bin/python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=5).status==200 else 1)"]
+      interval: 30s
+      timeout: 10s
+      start_period: 600s
+      retries: 6

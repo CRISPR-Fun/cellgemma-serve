@@ -48,7 +48,10 @@ screens, tests) is unchanged. CI/CD follows the Mechanome production blueprint.
 1. **Add the `DOCKERHUB_TOKEN` secret** (blocks image publishing): hub.docker.com →
    Settings → Security → New Access Token (Read/Write) → GitHub repo → Settings →
    Environments → `cellgemma-serve` → Secrets. Until then every deploy run fails at its
-   fail-fast config check (expected, not a bug).
+   fail-fast config check (expected, not a bug). Note: the deploy workflow is currently
+   **manual-only** (the `push:` trigger was removed while paused — see the PAUSED comment
+   at the top of `.github/workflows/deploy-serve-image.yml`); re-add it to resume
+   publish-on-push. CI (`ci.yml`) still runs on every push and is green.
 2. **Send the serve@ email** (copy-paste draft in DEPLOY.md §1: A40 → 12 vCPU/24 GB →
    4 vCPU/16 GB minimum + 20 GB volume + optional 2 GB ingress).
 3. **Platform setup + weights upload** (DEPLOY.md §2–3) — ~20 min of clicking after approval

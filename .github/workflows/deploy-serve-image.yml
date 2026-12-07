@@ -1,8 +1,12 @@
 name: Deploy Serve image to Docker Hub
 
+# PAUSED 2026-12-07: no automatic package deployment while the hosting decision
+# is pending (project paused; see docs/HANDOFF.md). This workflow now runs ONLY
+# on manual dispatch (Actions → "Deploy Serve image to Docker Hub" → Run workflow).
+# To resume build-and-publish on every push, re-add:
+#   push:
+#     branches: [main]
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
     inputs:
       image_tag:

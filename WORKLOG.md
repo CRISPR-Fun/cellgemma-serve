@@ -74,3 +74,7 @@ _Dated step-by-step change log. Newest last._
     removed, build cache pruned (~18.7 GB), ports 18790/18792 free. The 15.6 GB model
     stays on disk at `models/cellgemma-e4b` (gitignored; verified intact, pinned
     revision). Resumption: `docs/HANDOFF.md` → "Left (in order)".
+17. Automatic package deployment stopped (operator request): removed the `push:` trigger
+    from `deploy-serve-image.yml` — it now runs only on manual workflow dispatch (CI
+    test runs are unaffected and stay on). Resumption = re-add the two-line push
+    trigger (comment in the file header).
